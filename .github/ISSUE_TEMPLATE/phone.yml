@@ -8,9 +8,9 @@ body:
     validations: {required: true}
   - type: dropdown
     id: way
-    attributes: {label: How did you set it up?, options: [With root, With a pairing code, By hand, Not yet]}
+    attributes: {label: "How did you set it up?", options: [With root, With a pairing code, By hand, Not yet]}
     validations: {required: true}
   - type: textarea
     id: steps
-    attributes: {label: Which steps worked and which did not?, description: The last screen of Phone setup lists them.}
+    attributes: {label: "Which steps worked and which did not?", description: "The last screen of Phone setup lists them."}
     validations: {required: true}
