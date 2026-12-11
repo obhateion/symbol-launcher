@@ -17,7 +17,11 @@ Quiet text, ASCII art that moves, one accent color for the whole phone, and an e
 ## What it does
 
 - **Two characters.** Terminal is quiet text. Standard has widgets. Each keeps its own screen and look.
-- **A free grid.** Hold an empty place to open the editor, then drag and resize: clock, date, apps, search, music, battery, year, art.
+- **A free grid.** Hold an empty place to open the editor, then drag and resize: clock, date, apps, search, music, battery, year, art, folders and Android widgets.
+- **Folders.** Start empty; drop apps on them. As one icon, or larger with the apps right on the screen.
+- **Android widgets** of any app, on either home screen.
+- **Sections** in the app list, named and collapsible.
+- **Keys**, a sound theme of mechanical key switches, each sound with its own vibration. Vibration on or off and its strength in one place.
 - **Living ASCII art.** Torus, wave, rain, stars and more, or your own pictures turned into characters.
 - **One accent.** One color and five strengths, from gray to pure.
 - **Lock screen** in the same style, with its own layout.
@@ -41,6 +45,7 @@ Download the APK from [Releases](../../releases) and open it. Android 11 or newe
 | Colors of the whole phone² | ✓ | ✓ | |
 | One lock screen clock³ | ✓ | ✓ | |
 | Dark recent apps⁴, boot animation⁴ | ✓ | | |
+| Keys: lock, charging and tap sounds, vibration of notifications and calls⁴ | ✓ | | |
 
 ¹ The lock screen needs Android 14. ² Android 12. ³ AxionOS only. ⁴ If the phone has the usual AOSP parts for it. Without root, setup offers a dark wallpaper instead, which darkens recent apps on phones that show the wallpaper there.
 
@@ -62,6 +67,9 @@ Redmi Note 8 Pro (begonia), AxionOS 2.9, Android 16, KernelSU Next. Other phones
 | Notification access | Android gives the current song title only to apps that have it. Symbol contains no code that reads notifications |
 | Notifications, foreground service | The field for the pairing code |
 | Secure settings | Given by the setup: the system palette and the lock screen clock |
+| Modify system settings | Ringtone, notification and alarm sound of the Keys theme, vibration on or off and its strength. The old values are kept and come back with *Phone default* |
+| Vibration | The short kick under your finger with Keys |
+| Widgets | Android asks once before Symbol may show an app's widget |
 | Root | Only for the steps above, only when you press the button |
 
 ## Build

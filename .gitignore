@@ -8,3 +8,4 @@ tools/
 *.pass
 lineage.bin
 *.symbol
+!assets/keys/vibration.apk

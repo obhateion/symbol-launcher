@@ -9,9 +9,11 @@ import java.util.*;
 
 /** The app list that a swipe up opens. It has its own look, set in Edit app list; the same view is the preview there. */
 final class Drawer extends LinearLayout {
-    interface Host { void open(Apps.App a, View v); void hold(Apps.App a, View v, int from); }
+    interface Host { void open(Apps.App a, View v); void hold(Apps.App a, View v, int from); void sections(); }
+    /** A line of the list with sections: an app, a heading, or the words in an empty section. */
+    private static final class Row { Apps.App a; Prefs.Sec s; int at = -1, n; String say; }
     final El look; private final Prefs p, q; private final Apps apps; private final Host host; private final int style, rowPx, edge;
-    EditText field; GridView list; List<Apps.App> found = new ArrayList<>(); private final List<Apps.App> ribbon = new ArrayList<>(); private ArtView field2; private final LinearLayout col;
+    EditText field; GridView list; List<Apps.App> found = new ArrayList<>(); private final List<Apps.App> ribbon = new ArrayList<>(); private final List<Row> rows = new ArrayList<>(); private ArtView field2; private final LinearLayout col;
 
     Drawer(Context c, Prefs p, Apps apps, HomeView home, Host host) {
         super(c); this.p = p; this.apps = apps; this.host = host; look = p.drawer().copy(); style = look.i("style");
@@ -48,10 +50,11 @@ final class Drawer extends LinearLayout {
         TextView empty = Ui.text(c, q, "No matching apps", 17, q.sub()); empty.setPadding(dp(12), dp(12), 0, 0);
         list = new GridView(c); list.setNumColumns(style == 2 ? 4 : style == 1 ? 1 : look.i("cols")); list.setSelector(android.R.color.transparent); list.setVerticalScrollBarEnabled(false); list.setClipToPadding(false); list.setPadding(edge, style == 2 ? 0 : dp(8), edge, dp(20));
         list.setAdapter(new BaseAdapter() {
-            public int getCount() { return style == 2 ? ribbon.size() : found.size(); } @Override public boolean areAllItemsEnabled() { return false; } @Override public boolean isEnabled(int i) { return false; }
+            public int getCount() { return style == 2 ? ribbon.size() : rows.isEmpty() ? found.size() : rows.size(); } @Override public boolean areAllItemsEnabled() { return false; } @Override public boolean isEnabled(int i) { return false; }
             public Object getItem(int i) { return null; } public long getItemId(int i) { return i; }
             public View getView(int i, View old, ViewGroup g) {
-                Apps.App a = style == 2 ? ribbon.get(i) : found.get(i); View v = a == null ? new View(c) : style == 2 ? Ui.clip(c, q, apps, a) : Ui.cell(c, q, apps, a, style == 0, style == 1 || look.i("labels") != 0); v.setLayoutParams(new AbsListView.LayoutParams(-1, rowPx));
+                Row w = style == 1 && !rows.isEmpty() ? rows.get(i) : null; if (w != null && w.a == null) return head(w);
+                Apps.App a = w != null ? w.a : style == 2 ? ribbon.get(i) : found.get(i); View v = a == null ? new View(c) : style == 2 ? Ui.clip(c, q, apps, a) : Ui.cell(c, q, apps, a, style == 0, style == 1 || look.i("labels") != 0); v.setLayoutParams(new AbsListView.LayoutParams(-1, rowPx));
                 if (a != null && host != null) { v.setOnClickListener(x -> host.open(a, x)); v.setOnLongClickListener(x -> { host.hold(a, x, -1); return true; }); }
                 return v;
             }
@@ -59,10 +62,27 @@ final class Drawer extends LinearLayout {
         FrameLayout f = new FrameLayout(c); f.addView(empty, -2, -2); f.addView(list, -1, -1); list.setEmptyView(empty); col.addView(f, new LayoutParams(-1, 0, 1)); col.addView(s, place == 1 ? col.getChildCount() : 0, sl);
         filter("");
     }
+    private View head(Row w) {
+        Context c = getContext(); if (w.say != null && w.s != null) { TextView v = Ui.text(c, q, w.say, 14, q.sub()); v.setGravity(Gravity.CENTER_VERTICAL); v.setLayoutParams(new AbsListView.LayoutParams(-1, dp(44))); return v; }
+        LinearLayout l = new LinearLayout(c); l.setGravity(Gravity.CENTER_VERTICAL); l.setPadding(0, dp(10), 0, 0); TextView t = Ui.text(c, q, w.s == null ? w.say : w.s.name, 15, q.accent()); t.setMaxLines(1); t.setEllipsize(TextUtils.TruncateAt.END); l.addView(t, new LayoutParams(0, -2, 1));
+        if (w.s != null) { l.addView(Ui.text(c, q, w.s.shut ? "Show " + w.n : "Hide", 14, q.sub())); l.setBackground(Ui.press(null)); if (host != null) { l.setOnClickListener(v -> { List<Prefs.Sec> s = p.sections(); if (w.at < s.size()) { s.get(w.at).shut = !w.s.shut; p.sections(s); } refresh(); }); l.setOnLongClickListener(v -> { host.sections(); return true; }); } }
+        l.setLayoutParams(new AbsListView.LayoutParams(-1, dp(48))); return l;
+    }
+    /** Sections changed while the list is open. */
+    void refresh() { filter(field.getText().toString()); }
+    /** Sections stand first, everything else follows in the usual order. Searching looks through all apps without headings. */
+    private void sort(String t) {
+        rows.clear(); List<Prefs.Sec> s = style == 1 && t.trim().isEmpty() ? p.sections() : Collections.emptyList(); if (s.isEmpty()) return; Set<String> used = new HashSet<>();
+        for (int i = 0; i < s.size(); i++) {
+            List<Apps.App> l = apps.of(s.get(i).apps); l.removeIf(a -> !used.add(a.key)); Row h = new Row(); h.s = s.get(i); h.at = i; h.n = l.size(); rows.add(h); if (h.s.shut) continue;
+            for (Apps.App a : l) { Row r = new Row(); r.a = a; rows.add(r); } if (l.isEmpty()) { Row r = new Row(); r.s = h.s; r.say = "Hold an app to move it here"; rows.add(r); }
+        }
+        Row o = new Row(); o.say = look.i("order") == 1 ? "Other apps" : "A to Z"; rows.add(o); for (Apps.App a : found) if (!used.contains(a.key)) { Row r = new Row(); r.a = a; rows.add(r); }
+    }
     void filter(String t) {
         found = apps.find(t);
         if (look.i("order") == 1 && t.trim().isEmpty()) { LinkedHashSet<Apps.App> o = new LinkedHashSet<>(); for (El e : apps.layout(p)) o.addAll(apps.of(e.apps)); o.addAll(found); found = new ArrayList<>(o); }
-        ribbon.clear();
+        ribbon.clear(); sort(t);
         if (style == 2) { List<List<Apps.App>> k = apps.tracks(p, found); int rows = 0; for (List<Apps.App> x : k) rows = Math.max(rows, x.size()); for (int r = 0; r < rows; r++) for (int i = 0; i < 4; i++) ribbon.add(r < k.get(i).size() ? k.get(i).get(r) : null); }
         ((BaseAdapter) list.getAdapter()).notifyDataSetChanged();
     }

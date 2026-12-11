@@ -22,7 +22,7 @@ final class Power {
         final Context c = x.getApplicationContext(); Prefs p = new Prefs(c);
         if (on) Setup.sp(c).edit().putBoolean("color", true).apply(); p.sp.edit().putBoolean("off", !on).putInt("rev", p.rev() + 1).commit();
         c.getPackageManager().setComponentEnabledSetting(new ComponentName(c, HomeActivity.class), on ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
-        LockWallpaper.power(c, on); HomeActivity.battery(c, false);
+        LockWallpaper.power(c, on); Sound.power(c, on); HomeActivity.battery(c, false);
         try { paper(c, on); } catch (java.io.IOException | RuntimeException e) { android.util.Log.w("simvol", "wallpaper", e); }
         // Android recolours itself after a wallpaper change and would undo an earlier choice, so colours go last.
         H.removeCallbacksAndMessages(null); H.postDelayed(() -> colors(c), 3000);

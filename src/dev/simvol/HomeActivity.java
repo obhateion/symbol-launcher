@@ -44,7 +44,7 @@ public final class HomeActivity extends Activity implements HomeView.Host, Drawe
         final int min = Ui.dp(this, 70);
         gestures = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onFling(MotionEvent a, MotionEvent e, float vx, float vy) {
-                if (a == null || panel != null || Math.abs(vy) < Math.abs(vx) * 1.5f) return false;
+                if (a == null || panel != null || pop != null || home != null && home.scrolls(a.getX(), a.getY()) || Math.abs(vy) < Math.abs(vx) * 1.5f) return false;
                 float d = e.getY() - a.getY();
                 if (d < -min) { openPanel(false); return true; }
                 if (d > min) { shade(); return true; }
@@ -56,11 +56,12 @@ public final class HomeActivity extends Activity implements HomeView.Host, Drawe
     }
     private boolean waiting; private BroadcastReceiver wake;
     private void ready() { if (waiting && !isDestroyed()) { waiting = false; recreate(); } }
-    @Override protected void onDestroy() { if (wake != null) unregisterReceiver(wake); if (apps != null) apps.unlisten(changed); super.onDestroy(); }
+    @Override protected void onDestroy() { if (wake != null) unregisterReceiver(wake); Wid.drop(this); if (apps != null) apps.unlisten(changed); super.onDestroy(); }
     @Override protected void onResume() { super.onResume(); if (p == null) return; SetupActivity.resume(this); root.postDelayed(() -> LockWallpaper.guard(this), 4000); if (!p.sp.getBoolean("themed", false)) { p.sp.edit().putBoolean("themed", true).apply(); Power.later(this); } if (rev != p.rev()) rebuild(); }
-    @Override protected void onStop() { super.onStop(); if (p == null) return; if (drag != null) { drag.cancel(); drag = null; } closePanel(); }
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (p != null) closePanel(); }
-    @Override public void onBackPressed() { if (p != null) closePanel(); }
+    private boolean ears; @Override protected void onStart() { super.onStart(); if (p != null && !ears) { ears = true; Wid.listen(this, true); } }
+    @Override protected void onStop() { super.onStop(); if (p == null) return; if (ears) { ears = false; Wid.listen(this, false); } closeFolder(); if (drag != null) { drag.cancel(); drag = null; } closePanel(); }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (p != null) { closePanel(); closeFolder(); } }
+    @Override public void onBackPressed() { if (p != null) { closePanel(); closeFolder(); } }
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
         if (p == null) return true;
         int act = e.getActionMasked();
@@ -111,7 +112,7 @@ public final class HomeActivity extends Activity implements HomeView.Host, Drawe
         if (p.on("wall")) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
         int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         root.post(() -> { WindowInsetsController w = root.getWindowInsetsController(); if (w == null) return; statusBar(w); });
-        if (home != null) root.removeView(home);
+        closeFolder(); if (home != null) root.removeView(home);
         root.addView(home = new HomeView(this, p, apps, apps.layout(p), this), 0, new FrameLayout.LayoutParams(-1, -1));
         if (panel != null) { home.setVisibility(View.INVISIBLE); panel.filter(panel.field.getText().toString()); }
         pad();
@@ -130,6 +131,21 @@ public final class HomeActivity extends Activity implements HomeView.Host, Drawe
         root.removeView(panel); panel = null;
         home.setVisibility(View.VISIBLE); camouflage();
     }
+    /** A folder opened over the home screen. */
+    private View pop;
+    @Override public void folder(El e) {
+        if (pop != null || panel != null) return; El look = e.copy(); look.o.put("bg", 1); Prefs s = p.scope(look); FrameLayout f = new FrameLayout(this); f.setBackgroundColor(p.dark() ? 0xCC000000 : 0x88000000); f.setOnClickListener(v -> closeFolder());
+        LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setClickable(true); card.setBackground(Ui.round(s.fill() | 0xFF000000, Ui.dp(this, 28))); int q = Ui.dp(this, 14); card.setPadding(q, q, q, q);
+        LinearLayout h = new LinearLayout(this); h.setGravity(Gravity.CENTER_VERTICAL); TextView t = Ui.text(this, s, e.folder(), 20, s.fg()); t.setShadowLayer(0, 0, 0, 0); t.setMaxLines(1); t.setEllipsize(TextUtils.TruncateAt.END); t.setPadding(q / 2, 0, 0, 0); h.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView ed = Ui.text(this, s, "Edit", 15, s.sub()); ed.setShadowLayer(0, 0, 0, 0); ed.setGravity(Gravity.CENTER); ed.setBackground(Ui.press(null)); ed.setOnClickListener(v -> { closeFolder(); edit(e.id); }); h.addView(ed, Ui.dp(this, 56), Ui.dp(this, 48)); card.addView(h, -1, -2);
+        Ui.Cells g = new Ui.Cells(this, 4, Ui.dp(this, s.i("gridIcon") + 27 + s.i("gridText") * 1.35f * getResources().getConfiguration().fontScale));
+        for (Apps.App a : apps.of(e.apps)) { View v = Ui.cell(this, s, apps, a, true, true); v.setOnClickListener(x -> open(a, x)); v.setOnLongClickListener(x -> { hold(a, x, e.id); return true; }); g.addView(v); }
+        if (g.getChildCount() == 0) { TextView n = Ui.text(this, s, "Empty. Hold an app on the home screen or in the app list and drop it on the folder, or tap Edit.", 15, s.fg() & 0xA0FFFFFF); n.setShadowLayer(0, 0, 0, 0); n.setPadding(q / 2, q, q / 2, q * 2); card.addView(n, -1, -2); }
+        ScrollView w = new ScrollView(this); w.setVerticalScrollBarEnabled(false); w.addView(g, -1, -2); LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-1, -2); wl.topMargin = Ui.dp(this, 8); card.addView(w, wl);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER); int m = Ui.dp(this, 20); lp.setMargins(m, bars.top + Ui.dp(this, 72), m, bars.bottom + Ui.dp(this, 40)); f.addView(card, lp);
+        root.addView(pop = f, -1, -1); f.setAlpha(0); f.animate().alpha(1).setDuration(140); card.setScaleX(.92f); card.setScaleY(.92f); card.animate().scaleX(1).scaleY(1).setDuration(180);
+    }
+    void closeFolder() { if (pop == null) return; root.removeView(pop); pop = null; }
     private void shade() {
         try { Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(getSystemService("statusbar")); }
         catch (ReflectiveOperationException e) { android.util.Log.w("simvol", "shade", e); }
@@ -140,23 +156,26 @@ public final class HomeActivity extends Activity implements HomeView.Host, Drawe
     }
 
     @Override public void open(Apps.App a, View v) {
-        p.last(a.key);
+        Sound.tap(this); p.last(a.key);
         try { apps.la.startMainActivity(a.cn, android.os.Process.myUserHandle(), null, null); }
         catch (RuntimeException e) { Toast.makeText(this, "Couldn’t open " + a.label, Toast.LENGTH_SHORT).show(); }
     }
     /** from: the element holding the app, or -1 in the app list. */
     @Override public void hold(Apps.App a, View v, int from) {
         PopupMenu m = new PopupMenu(this, v);
-        m.getMenu().add(0, 1, 0, from >= 0 ? "Remove from home screen" : "Add to home screen");
+        El e = El.find(home.els(), from); boolean listed = from < 0 && p.drawer().i("style") == 1; List<Prefs.Sec> secs = listed ? p.sections() : Collections.emptyList();
+        m.getMenu().add(0, 1, 0, from < 0 ? "Add to home screen" : e != null && e.t.equals("folder") ? "Remove from folder" : "Remove from home screen");
+        if (listed) { android.view.SubMenu s = m.getMenu().addSubMenu("Move to section"); boolean in = false; for (int i = 0; i < secs.size(); i++) { boolean here = secs.get(i).apps.contains(a.key); in |= here; if (!here) s.add(0, 100 + i, 0, secs.get(i).name); } s.add(0, 99, 0, "New section"); if (in) m.getMenu().add(0, 98, 0, "Remove from section"); }
         if (from >= 0) m.getMenu().add(0, 2, 0, "Edit screen");
         m.getMenu().add(0, 4, 0, "App info");
         if ((a.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0) m.getMenu().add(0, 5, 0, "Uninstall");
-        El e = El.find(home.els(), from);
         if (from < 0 ? p.drawer().i("style") == 2 : e != null && e.t.equals("apps") && e.i("style") == 3) { android.view.SubMenu s = m.getMenu().addSubMenu("Move to column"); for (int i = 0; i < 4; i++) s.add(0, 10 + i, 0, p.column(i)); }
         m.setOnMenuItemClickListener(i -> {
             if (i.hasSubMenu()) return false;
             Uri u = Uri.fromParts("package", a.cn.getPackageName(), null); int id = i.getItemId();
-            if (id >= 10) { p.sp.edit().putInt("track." + a.key, id - 10).apply(); p.touch(); rebuild(); }
+            if (id >= 100 || id == 98) { p.section(a.key, id == 98 ? -1 : id - 100); if (panel != null) panel.refresh(); rev = p.rev(); }
+            else if (id == 99) newSection(a);
+            else if (id >= 10) { p.sp.edit().putInt("track." + a.key, id - 10).apply(); p.touch(); rebuild(); }
             else if (id == 4) go(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, u));
             else if (id == 5) go(new Intent(Intent.ACTION_DELETE, u));
             else if (id == 2) edit(from);
@@ -167,6 +186,11 @@ public final class HomeActivity extends Activity implements HomeView.Host, Drawe
         m.show();
         if (down) drag = new Drag(this, root, a, v, m, from, lastX, lastY);
     }
+    private void newSection(Apps.App a) {
+        EditText e = new EditText(this); e.setSingleLine(); e.setHint("Section name"); e.setTypeface(Prefs.face(this, false)); e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)}); FrameLayout b = new FrameLayout(this); int q = Ui.dp(this, 22); b.setPadding(q, Ui.dp(this, 8), q, 0); b.addView(e);
+        new android.app.AlertDialog.Builder(this).setTitle("New section").setView(b).setNegativeButton("Cancel", null).setPositiveButton("Add", (d, w) -> { String n = Prefs.title(e.getText().toString()); if (n.isEmpty()) return; List<Prefs.Sec> l = p.sections(); l.add(new Prefs.Sec(n)); p.sections(l); p.section(a.key, l.size() - 1); if (panel != null) panel.refresh(); rev = p.rev(); }).show();
+    }
+    @Override public void sections() { startActivity(new Intent(this, DrawerActivity.class)); }
     /** Moves, adds or (hit == null) removes an app and saves the screen. */
     void change(Apps.App a, int from, HomeView.Hit hit) {
         List<El> l = El.copy(home.els()); int id = HomeView.place(l, p, a.key, from, hit);
@@ -175,7 +199,7 @@ public final class HomeActivity extends Activity implements HomeView.Host, Drawe
     }
     /** If the app ended up in a row that is not shown, say so. */
     private void check(Apps.App a, int id) {
-        final HomeView h = home;
+        final HomeView h = home; El in = El.find(h.els(), id); if (in == null || in.t.equals("folder")) return;
         h.postDelayed(() -> { if (h == home && h.isLaidOut() && panel == null && h.where(a.key, id) == null) Toast.makeText(this, a.label + " doesn’t fit in that group. Make the group bigger in Edit screen", Toast.LENGTH_LONG).show(); }, 250);
     }
     /** Add from the menu: a group with room first, then a free cell. */

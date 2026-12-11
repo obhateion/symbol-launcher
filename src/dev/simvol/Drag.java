@@ -42,7 +42,7 @@ final class Drag {
     }
     private void begin() {
         menu.dismiss();
-        if (from < 0) act.closePanel();
+        if (from < 0) act.closePanel(); act.closeFolder();
         home = act.home(); home.lift(app.key, from);
         Prefs p = act.prefs();
         bar = new LinearLayout(act); bar.setPadding(Ui.dp(act, 20), act.top() + Ui.dp(act, 8), Ui.dp(act, 20), Ui.dp(act, 12)); bar.setBackgroundColor(p.dark() ? 0xF0000000 : 0xF0FFFFFF);

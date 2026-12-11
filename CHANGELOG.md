@@ -1,5 +1,17 @@
 # Changes
 
+## 5.0
+
+- **Folders.** *Add element → Folder* in the editor. A new folder is empty: drop apps on it, or *Edit → Choose apps*. Sizes Icon, Row, Square and Wide; when the apps do not fit, the last place shows how many more there are. A tap opens all of them.
+- **Android widgets** on any home screen: *Add element → Android widget*, then any widget of your apps. Hold it to edit it. The editor and the previews show a picture of it, the home screen the living widget.
+- **Sections in the app list** when it is a list. Hold an app: *Move to section*, *New section*, *Remove from section*. Tap a heading to fold it. Rename, order and delete them in *App list*.
+- **Sound and vibration** in Settings. Sound theme **Keys** (mechanical key switches and a terminal bell) or *Phone default*, vibration on or off, strength Light, Medium or Strong, and every sound to listen to. Keys sets the ringtone, notification and alarm sound; *Phone default* puts the old ones back.
+- With root, Keys also replaces the lock, unlock, charging, low battery and tap sounds and gives notifications and calls a vibration of short kicks instead of one long buzz. This comes in the same module as the boot animation, after a restart. If the phone does not finish starting with it, the vibration part turns itself off.
+- *Undo all* also brings back the phone's sounds and vibration.
+- A random new screen keeps your folders and widgets.
+- Some app icons no longer vanish when drawn small.
+- Icons with a label shrink a little instead of losing the label in a low cell.
+
 ## 4.2
 
 - Phone setup: pressing *Open Settings* a second time no longer loses the pairing port, and turning wireless debugging off and on no longer leaves an old one behind.

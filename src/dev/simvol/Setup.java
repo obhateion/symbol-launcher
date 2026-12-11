@@ -115,15 +115,41 @@ final class Setup {
     /** The module is always written whole, with the parts that are wanted now. */
     private static boolean module(Context c, Exec x, String recents, boolean boot) throws IOException {
         File f = new File(c.getCacheDir(), "module.zip");
-        try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(f))) { module(z, recents, android.os.Process.myUid() / 100000, boot); if (boot) { z.putNextEntry(new ZipEntry("bootanimation.zip")); try (InputStream i = c.getAssets().open("boot.zip")) { animation(i, z, width(c)); } z.closeEntry(); } }
+        try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(f))) { boolean keys = sp(c).getBoolean("keys", false); module(z, recents, android.os.Process.myUid() / 100000, boot, keys); if (keys) sounds(c, z); if (boot) { z.putNextEntry(new ZipEntry("bootanimation.zip")); try (InputStream i = c.getAssets().open("boot.zip")) { animation(i, z, width(c)); } z.closeEntry(); } }
         String q = "'" + f.getPath() + "'", t = "/data/local/tmp/symbol-module.zip"; String r = x.run("cat " + q + " > " + t + " && if [ -x /data/adb/ksud ]; then /data/adb/ksud module install " + t + "; elif command -v magisk >/dev/null; then magisk --install-module " + t + "; elif [ -x /data/adb/apd ]; then /data/adb/apd module install " + t + "; else echo no manager; false; fi && echo INSTALLED; rm -f " + t);
         f.delete(); if (!r.contains("INSTALLED")) android.util.Log.w("simvol", "module: " + r); return r.contains("INSTALLED");
     }
-    static void module(ZipOutputStream z, String recents, int user, boolean boot) throws IOException {
-        put(z, "module.prop", "id=" + MODULE + "\nname=Symbol\nversion=2.0\nversionCode=2\nauthor=Symbol\ndescription=" + (boot ? "Boot animation" : "") + (boot && !recents.isEmpty() ? " and dark recent apps" : recents.isEmpty() ? "" : "Dark recent apps") + ". Nothing in the system partition is changed; turn the module off to get the stock look back.\n");
-        if (boot) put(z, "post-fs-data.sh", "#!/system/bin/sh\n# Puts our file over the stock one for this boot only. If anything is missing, the stock animation plays.\nM=${0%/*}; F=\"$M/bootanimation.zip\"; [ -s \"$F\" ] || exit 0\nchown 0:0 \"$F\"; chmod 644 \"$F\"; chcon u:object_r:system_file:s0 \"$F\"; D=\"\"\nfor d in " + PLACES + "; do for n in bootanimation.zip bootanimation-dark.zip; do T=$(readlink -f \"$d/$n\") && [ -f \"$T\" ] || continue\n  case \" $D \" in *\" $T \"*) continue;; esac; D=\"$D $T\"; mount -o bind,ro \"$F\" \"$T\"; done; done\n");
-        if (!recents.isEmpty()) put(z, "service.sh", "#!/system/bin/sh\n# Android drops this colour at every restart; it is set again once the phone is up.\nexport PATH=/system/bin:$PATH; P=" + recents + "\ni=0; until [ \"$(getprop sys.boot_completed)\" = 1 ]; do sleep 2; i=$((i + 1)); [ $i -gt 150 ] && exit 0; done\nsleep 5; cmd overlay fabricate --target $P --name SymbolRecents $P:color/overview_scrim_dark 0x1c " + DARK + " && cmd overlay enable --user " + user + " " + OVERLAY + "\n");
+    /** Sounds of the phone itself, and which of ours stands in for each. */
+    private static final String[][] STANDS = {{"Lock", "lock"}, {"Unlock", "unlock"}, {"Trusted", "unlock"}, {"LowBattery", "low"}, {"ChargingStarted", "charging"}, {"WirelessChargingStarted", "charging"}, {"Effect_Tick", "tap"}};
+    static void module(ZipOutputStream z, String recents, int user, boolean boot, boolean keys) throws IOException {
+        List<String> does = new ArrayList<>(); if (boot) does.add("boot animation"); if (!recents.isEmpty()) does.add("dark recent apps"); if (keys) does.add("Keys sounds and vibration"); String d = String.join(", ", does); if (!d.isEmpty()) d = d.substring(0, 1).toUpperCase(Locale.ROOT) + d.substring(1);
+        put(z, "module.prop", "id=" + MODULE + "\nname=Symbol\nversion=3.0\nversionCode=3\nauthor=Symbol\ndescription=" + d + ". Nothing in the system partition is changed; turn the module off to get the stock look back.\n");
+        StringBuilder s = new StringBuilder("#!/system/bin/sh\n# Puts our files over the stock ones for this boot only. If anything is missing, the stock ones stay.\nM=${0%/*}\n");
+        if (boot) s.append("F=\"$M/bootanimation.zip\"; D=\"\"\nif [ -s \"$F\" ]; then chown 0:0 \"$F\"; chmod 644 \"$F\"; chcon u:object_r:system_file:s0 \"$F\"\nfor d in " + PLACES + "; do for n in bootanimation.zip bootanimation-dark.zip; do T=$(readlink -f \"$d/$n\") && [ -f \"$T\" ] || continue\n  case \" $D \" in *\" $T \"*) continue;; esac; D=\"$D $T\"; mount -o bind,ro \"$F\" \"$T\"; done; done; fi\n");
+        if (keys) {
+            s.append("# Sounds\nD=\"\"; chown -R 0:0 \"$M/keys\"; chmod 755 \"$M/keys\" \"$M/keys/overlay\"; chmod 644 \"$M\"/keys/*.ogg \"$M\"/keys/overlay/*; chcon -R u:object_r:system_file:s0 \"$M/keys\"\nfor d in /product/media/audio/ui /system/product/media/audio/ui /system/media/audio/ui; do for n in"); for (String[] x : STANDS) s.append(' ').append(x[0]).append(':').append(x[1]);
+            s.append("; do\n  F=\"$M/keys/${n#*:}.ogg\"; T=$(readlink -f \"$d/${n%:*}.ogg\") && [ -f \"$T\" ] && [ -s \"$F\" ] || continue\n  case \" $D \" in *\" $T \"*) continue;; esac; D=\"$D $T\"; mount -o bind,ro \"$F\" \"$T\"; done; done\n"
+                + "# Vibration: one small file more in the overlay folder. If the last start did not finish with it, it stays out for good.\n[ -f \"$M/starting\" ] && { rm -f \"$M/starting\"; touch \"$M/novibration\"; }\nT=/product/overlay; [ -d \"$T\" ] || T=/system/product/overlay; T=$(readlink -f \"$T\")\nif [ ! -f \"$M/novibration\" ] && [ -d \"$T\" ] && [ -s \"$M/keys/overlay/SymbolKeys.apk\" ]; then\n  N=$(ls \"$T\" | wc -l); touch \"$M/starting\"\n  if mount -t overlay -o \"ro,lowerdir=$M/keys/overlay:$T\" overlay \"$T\"; then [ \"$(ls \"$T\" | wc -l)\" -eq $((N + 1)) ] || { umount \"$T\"; rm -f \"$M/starting\"; }; else rm -f \"$M/starting\"; fi\nfi\n");
+        }
+        if (boot || keys) put(z, "post-fs-data.sh", s.toString());
+        if (!recents.isEmpty() || keys) put(z, "service.sh", "#!/system/bin/sh\nexport PATH=/system/bin:$PATH; M=${0%/*}\ni=0; until [ \"$(getprop sys.boot_completed)\" = 1 ]; do sleep 2; i=$((i + 1)); [ $i -gt 150 ] && exit 0; done\nrm -f \"$M/starting\"\n" + (recents.isEmpty() ? "" : "# Android drops this colour at every restart; it is set again once the phone is up.\nP=" + recents + "\nsleep 5; cmd overlay fabricate --target $P --name SymbolRecents $P:color/overview_scrim_dark 0x1c " + DARK + " && cmd overlay enable --user " + user + " " + OVERLAY + "\n"));
     }
+    private static void sounds(Context c, ZipOutputStream z) throws IOException {
+        Set<String> n = new TreeSet<>(); for (String[] x : STANDS) n.add(x[1]); byte[] b = new byte[65536]; int k;
+        for (String x : n) { z.putNextEntry(new ZipEntry("keys/" + x + ".ogg")); try (InputStream i = c.getAssets().open("keys/" + x + ".ogg")) { while ((k = i.read(b)) > 0) z.write(b, 0, k); } z.closeEntry(); }
+        z.putNextEntry(new ZipEntry("keys/overlay/SymbolKeys.apk")); try (InputStream i = c.getAssets().open("keys/vibration.apk")) { while ((k = i.read(b)) > 0) z.write(b, 0, k); } z.closeEntry();
+    }
+    /** The part of the sounds that only root can change. The other parts of the module stay as they are. */
+    static int keys(Context c, boolean on) {
+        SharedPreferences s = sp(c); if (s.getBoolean("keys", false) == on || on && !rooted(c)) return NONE;
+        try {
+            if (!Root.allowed(40)) return FAILED; boolean boot = s.getBoolean("boot", false); String r = s.getBoolean("recent", false) ? s.getString("recentPackage", "") : "";
+            if (!on && !boot && r.isEmpty()) { if (!Root.su(remove(), 60).contains("REMOVED")) return FAILED; }
+            else { s.edit().putBoolean("keys", on).commit(); if (!module(c, new Root(), r, boot)) { s.edit().putBoolean("keys", !on).commit(); return FAILED; } }
+            s.edit().putBoolean("keys", on).commit(); return DONE;
+        } catch (IOException e) { android.util.Log.w("simvol", "sound module", e); return FAILED; }
+    }
+    private static String remove() { return "if [ -x /data/adb/ksud ]; then /data/adb/ksud module uninstall " + MODULE + "; elif [ -x /data/adb/apd ]; then /data/adb/apd module uninstall " + MODULE + "; else touch /data/adb/modules/" + MODULE + "/remove; fi && rm -rf /data/adb/modules_update/" + MODULE + " && echo REMOVED"; }
     private static void put(ZipOutputStream z, String n, String s) throws IOException { z.putNextEntry(new ZipEntry(n)); z.write(s.getBytes(StandardCharsets.UTF_8)); z.closeEntry(); }
     private static int width(Context c) { android.view.Display.Mode m = c.getSystemService(android.hardware.display.DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY).getMode(); return Math.min(m.getPhysicalWidth(), m.getPhysicalHeight()); }
     /** The animation is drawn for a 1080 pixel screen; narrower and wider ones get their own size. Android needs the pictures stored without packing. */
@@ -142,9 +168,10 @@ final class Setup {
     /** Puts the phone back. Needs root only when the module was installed. Returns false when that part could not be undone. */
     static boolean undo(Context c) {
         SharedPreferences s = sp(c); boolean ok = true;
-        if (s.getBoolean("recent", false) || s.getBoolean("boot", false)) {
-            try { String r = Root.su("cmd overlay disable --user " + android.os.Process.myUid() / 100000 + " " + OVERLAY + "; if [ -x /data/adb/ksud ]; then /data/adb/ksud module uninstall " + MODULE + "; elif [ -x /data/adb/apd ]; then /data/adb/apd module uninstall " + MODULE + "; else touch /data/adb/modules/" + MODULE + "/remove; fi && rm -rf /data/adb/modules_update/" + MODULE + " && echo REMOVED", 60); ok = r.contains("REMOVED"); } catch (IOException e) { ok = false; }
-            if (ok) s.edit().remove("recent").remove("boot").commit();
+        Sound.restore(c); Sound.calm(c);
+        if (s.getBoolean("recent", false) || s.getBoolean("boot", false) || s.getBoolean("keys", false)) {
+            try { String r = Root.su("cmd overlay disable --user " + android.os.Process.myUid() / 100000 + " " + OVERLAY + "; " + remove(), 60); ok = r.contains("REMOVED"); } catch (IOException e) { ok = false; }
+            if (ok) s.edit().remove("recent").remove("boot").remove("keys").commit();
         }
         c.getPackageManager().setComponentEnabledSetting(media(c), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP); s.edit().putBoolean("color", false).remove("paperAsked").commit(); 
         // The main switch keeps Symbol's lock screen asleep behind the phone's own; here it really goes.

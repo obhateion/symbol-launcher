@@ -24,6 +24,8 @@ final class El {
         d("art", "ASCII art", 4, 2, "bg", 0, "artPlace", 0, "artSrc", 0, "artSet", 0, "artDens", 50, "artCon", 50, "artScale", 100, "artInv", 0, "artSeed", 7, "artChar", 9, "artSpeed", 4, "artColor", 0, "artAuto", 0);
         d("apps", "Apps", 4, 2, "bg", 0, "cols", 4, "labels", 1, "gridIcon", 52, "gridText", 12, "rowH", 48, "listText", 20, "listIcon", 24, "gridPos", 1, "sessHead", 1);
         d("app", "Single app", 1, 1, "bg", 0, "gridIcon", 52, "gridText", 12, "listText", 20);
+        d("folder", "Folder", 2, 2, "gridIcon", 52, "gridText", 12);
+        d("widget", "Android widget", 4, 2, "bg", 0);
         d("find", "Search", 4, 1, "corner", 0, "prompt", 3, "hint", 1);
         d("drawer", "App list", 4, 10, "bg", 0, "match", 1, "cols", 4, "labels", 1, "gridIcon", 56, "gridText", 12, "gridGap", 18, "rowH", 54, "listText", 20, "listIcon", 28, "sessH", 78, "sessHead", 1, "icons", 1, "iconRound", 36, "prompt", 3, "corner", 0, "search", 0, "order", 0, "keys", 0, "own", 0, "color", 0xFF000000);
         DRAWER = TYPES.remove("drawer");
@@ -181,6 +183,8 @@ final class El {
             case "art": o.put("artSrc", 0); o.put("style", r.nextInt(10)); o.put("artScale", 60 + r.nextInt(110)); o.put("artDens", 38 + r.nextInt(25)); o.put("artCon", 35 + r.nextInt(40)); o.put("artSeed", 1 + r.nextInt(9999)); o.put("artChar", any(r, 7, 8, 9, 11)); o.put("artColor", any(r, 0, 0, 0, 1, 2)); break;
             case "apps": if (i("style") == 0 || i("style") == 2) o.put("style", any(r, 0, 2)); break;
             case "app": o.put("style", r.nextInt(3)); break;
+            case "folder": o.put("bg", any(r, 0, 1, 1, 2, 3)); o.put("corner", any(r, 0, 1, 1, 2)); break;
+            case "widget": o.put("corner", any(r, 1, 1, 2)); break;
             default: int s = r.nextInt(2); o.put("style", s); o.put("prompt", s == 0 ? 3 : r.nextInt(3));
         }
         letters(r);
@@ -227,6 +231,16 @@ final class El {
         return out;
     }
 
+    /** Adds folders and widgets the user made to a random screen. Decorations give way to them; null = no room at all. */
+    static List<El> with(List<El> made, List<El> keep) {
+        for (String out : new String[]{"", "art", "year", "batt", "music", "date", "find"}) {
+            if (!out.isEmpty()) made.removeIf(e -> e.t.equals(out)); List<El> r = new ArrayList<>(made); boolean ok = true;
+            for (El k : keep) { El c = near(r, k.copy(), .1f); if (c == null) { ok = false; break; } r.add(c); } if (ok) return r;
+        }
+        return null;
+    }
+    String folder() { String n = s.getOrDefault("folderName", "").trim(); return n.isEmpty() ? "Folder" : n.substring(0, Math.min(24, n.length())); }
+    boolean small() { return w == 1 && h == 1; }
     /** The lock screen only shows things; it has no apps, search or player. */
     static final Set<String> PASSIVE = new HashSet<>(Arrays.asList("clock", "date", "batt", "year", "art"));
     static final String[] LOCKS = {"Clock over art", "Big clock", "Dials", "Art only"};

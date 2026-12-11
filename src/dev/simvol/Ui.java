@@ -1,6 +1,7 @@
 package dev.simvol;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.drawable.*;
 import android.content.res.ColorStateList;
 import android.text.TextUtils;
@@ -47,6 +48,16 @@ final class Ui {
             l.addView(t, lp);
         }
         return l;
+    }
+    /** An icon with a label in one low cell: drawn a little smaller when the two do not fit. */
+    static final class Tight extends FrameLayout {
+        private float k = 1; Tight(View v) { super(v.getContext()); addView(v); }
+        @Override protected void onMeasure(int ws, int hs) {
+            int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs); View v = getChildAt(0); int x = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY); v.measure(x, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)); int need = v.getMeasuredHeight(); k = h > 0 && need > h ? h / (float) need : 1;
+            v.measure(x, MeasureSpec.makeMeasureSpec(Math.max(need, h), MeasureSpec.EXACTLY)); setMeasuredDimension(w, h);
+        }
+        @Override protected void onLayout(boolean c, int l, int t, int r, int b) { View v = getChildAt(0); int y = (b - t - v.getMeasuredHeight()) / 2; v.layout(0, y, r - l, y + v.getMeasuredHeight()); }
+        @Override protected void dispatchDraw(Canvas g) { g.save(); g.scale(k, k, getWidth() / 2f, getHeight() / 2f); super.dispatchDraw(g); g.restore(); }
     }
     static void heads(LinearLayout l, Prefs p) { for (int i = 0; i < 4; i++) { TextView h = Ui.text(l.getContext(), p, p.column(i), 12, p.sub()); h.setGravity(Gravity.CENTER); h.setMaxLines(1); h.setEllipsize(TextUtils.TruncateAt.END); h.setPadding(dp(l.getContext(), 2), 0, dp(l.getContext(), 2), 0); l.addView(h, new LinearLayout.LayoutParams(0, Ui.dp(l.getContext(), 26), 1)); } }
     /** A session tile; the last opened app is lit. */

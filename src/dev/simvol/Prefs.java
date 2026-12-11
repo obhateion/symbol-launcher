@@ -10,7 +10,7 @@ import org.json.*;
 /** Settings. Each mode (0 Terminal, 1 Standard) keeps its own screen and look; the accent is shared. scope(el) reads an element's own settings first. */
 final class Prefs {
     static final int TERM = 0, NORM = 1, LOCK = 2, ACCENT = 0xFFFF5A4F;
-    static final String[] TEXTS = {"artText", "artPaste", "artOwn", "artPic", "fontFile"};
+    static final String[] TEXTS = {"artText", "artPaste", "artOwn", "artPic", "fontFile", "folderName", "widgetId", "widgetOf"};
     static final LinkedHashMap<String, int[]> DEF = new LinkedHashMap<>();
     static {
         d("icons", 1, 1); d("iconRound", 50, 36); d("font", 1, 0); d("bar", 0, 0); d("side", 20, 20); d("gap", 10, 10);
@@ -63,6 +63,20 @@ final class Prefs {
     /** Names of the theme columns, shared by the home screen and the app list. */
     String column(int i) { String s = sp.getString("column." + i, ""); return s.isEmpty() ? Apps.TRACKS[i] : s; }
     void column(int i, String s) { sp.edit().putString("column." + i, s.trim().substring(0, Math.min(24, s.trim().length()))).putInt("rev", rev() + 1).apply(); }
+    /** A named part of the app list, shared by both modes. */
+    static final class Sec { String name; final List<String> apps = new ArrayList<>(); boolean shut; Sec(String n) { name = n; } }
+    List<Sec> sections() {
+        List<Sec> r = new ArrayList<>(); String s = sp.getString("sections", null); if (s == null) return r;
+        try { JSONArray a = new JSONArray(s); for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); Sec x = new Sec(o.optString("n")); x.shut = o.optBoolean("shut"); JSONArray l = o.optJSONArray("apps"); for (int k = 0; l != null && k < l.length(); k++) x.apps.add(l.optString(k)); r.add(x); } } catch (JSONException e) { android.util.Log.w("simvol", "sections", e); }
+        return r;
+    }
+    void sections(List<Sec> l) {
+        JSONArray a = new JSONArray(); try { for (Sec x : l) a.put(new JSONObject().put("n", x.name).put("shut", x.shut).put("apps", new JSONArray(x.apps))); } catch (JSONException e) { throw new IllegalStateException(e); }
+        sp.edit().putString("sections", a.toString()).putInt("rev", rev() + 1).apply();
+    }
+    /** An app stands in one section at most; at < 0 takes it out of all. */
+    void section(String key, int at) { List<Sec> l = sections(); for (Sec x : l) x.apps.remove(key); if (at >= 0 && at < l.size()) l.get(at).apps.add(key); sections(l); }
+    static String title(String s) { s = s.trim().replaceAll("\\s+", " "); return s.substring(0, Math.min(24, s.length())); }
     String last() { return sp.getString("last", ""); }
     void last(String k) { if (!k.equals(last())) sp.edit().putString("last", k).putInt("rev", rev() + 1).apply(); }
 

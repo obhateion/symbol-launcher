@@ -82,6 +82,9 @@ public final class SettingsActivity extends Sheet {
         group("App list");
         LinearLayout al = action("Edit app list", () -> startActivity(new Intent(this, DrawerActivity.class))); al.addView(text("What a swipe up opens", 14, SUB));
 
+        group("Sound and vibration");
+        LinearLayout so = action("Sounds", () -> startActivity(new Intent(this, SoundActivity.class))); so.addView(text(Sound.on(this) ? "Keys" : "Phone default", 14, SUB));
+
         group("Icons");
         seg("icons", "Style", "None", "Outline", "Gray", "Color");
         if (p.i("icons") == 1) slider("iconRound", "Icon corner radius", "%");

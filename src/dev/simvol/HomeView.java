@@ -10,7 +10,7 @@ import java.util.*;
 
 /** The home screen: elements on a 4 x 10 grid. The editor and the settings preview show the same view, scaled down, with host == null. */
 final class HomeView extends ViewGroup {
-    interface Host { void open(Apps.App a, View v); void hold(Apps.App a, View v, int from); void search(); void edit(int id); void clock(); void date(); void battery(); void access(); }
+    interface Host { void open(Apps.App a, View v); void hold(Apps.App a, View v, int from); void search(); void edit(int id); void clock(); void date(); void battery(); void access(); void folder(El e); }
 
     /** A place an app can be dropped: before an app in a group, at a group's end, onto a single app, or on a free cell. */
     static final class Hit {
@@ -25,7 +25,7 @@ final class HomeView extends ViewGroup {
         Box(El e) { super(HomeView.this.getContext()); this.e = e; s = p.scope(e); setClipToOutline(true); }
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
             GradientDrawable d = new GradientDrawable(); int c = s.i("corner"); d.setColor(s.fill()); d.setCornerRadius(c == 0 ? Math.min(w, h) / 2f : dp(c == 1 ? 28 : 5));
-            setBackground(d); setClipToOutline(s.i("bg") != 0);
+            setBackground(d); setClipToOutline(s.i("bg") != 0 || e.t.equals("widget")); if (e.t.equals("folder") && e.small()) setBackground(null);
         }
         int capacity() { return cells == null ? 1 : cells.cols * Math.max(1, cells.getHeight() / Math.max(1, cells.min)); }
     }
@@ -117,6 +117,10 @@ final class HomeView extends ViewGroup {
             case "art": v = new ArtView(c, s, st); break;
             case "find": v = find(s); if (host != null) tap = host::search; break;
             case "app": v = single(b); break;
+            case "folder": v = folder(b); if (host != null) tap = () -> host.folder(b.e); break;
+            case "widget": { android.appwidget.AppWidgetProviderInfo i = Wid.info(c, e);
+                if (i == null) { v = empty(s, host == null && Wid.id(e) == 0 ? "From your apps" : "Choose widget"); if (host != null) tap = () -> host.edit(e.id); }
+                else v = host == null ? new Wid.Snap(c, e, i) : new Wid.Holder(c, e, i, () -> host.edit(e.id)); break; }
             default: v = group(b);
         }
         if (s.i("field") > 0 && !e.t.equals("art") && !(e.t.equals("clock") && st == 0)) { b.field = ArtView.field(c, s); b.addView(b.field, -1, -1); }
@@ -143,7 +147,38 @@ final class HomeView extends ViewGroup {
         Apps.App a = b.shown.get(0); View v;
         if (st == 2) { TextView t = Ui.text(getContext(), s, a.label, s.i("listText"), s.fg()); t.setGravity(Gravity.CENTER); t.setMaxLines(1); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setContentDescription(a.label); v = t; }
         else { v = Ui.cell(getContext(), s, apps, a, true, st == 0); ((LinearLayout) v).setGravity(Gravity.CENTER); }
-        return b.single = act(v, a, b.e.id);
+        b.single = act(v, a, b.e.id); return st == 0 ? new Ui.Tight(v) : v;
+    }
+    /** One cell: an icon made of four small ones. Larger: the apps themselves, and the last place opens the rest. */
+    private View folder(Box b) {
+        Context c = getContext(); Prefs s = b.s; b.shown.addAll(apps.of(b.e.apps)); int style = s.i("icons") == 1 || s.i("icons") == 0 ? 1 : s.i("icons"); String name = b.e.folder();
+        if (b.e.small()) {
+            LinearLayout l = new LinearLayout(c); l.setOrientation(LinearLayout.VERTICAL); l.setGravity(Gravity.CENTER); l.setContentDescription(name); int px = dp(s.i("gridIcon")), in = px * 3 / 10, g = px * 2 / 25;
+            FrameLayout f = new FrameLayout(c); GradientDrawable d = Ui.round(s.i("bg") == 0 ? s.surf() : s.fill(), px * p.i("iconRound") / 100f); d.setStroke(Math.max(1, dp(1)), s.mute() & 0x55FFFFFF); f.setBackground(d);
+            for (int i = 0; i < Math.min(4, b.shown.size()); i++) { ImageView v = new ImageView(c); v.setImageBitmap(apps.icon(b.shown.get(i), style, in, s.glyph(s.fg()), 0, 0)); FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(in, in); lp.leftMargin = px / 2 + (i % 2 == 0 ? -in - g / 2 : g / 2); lp.topMargin = px / 2 + (i < 2 ? -in - g / 2 : g / 2); f.addView(v, lp); }
+            l.addView(f, px, px); TextView t = Ui.text(c, p, name, s.i("gridText"), p.fg()); t.setTypeface(s.font()); t.setMaxLines(1); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setGravity(Gravity.CENTER); t.setPadding(0, 0, 0, dp(2)); LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.topMargin = dp(7); l.addView(t, lp); return new Ui.Tight(l);
+        }
+        if (b.shown.isEmpty()) { TextView t = (TextView) empty(s, name + "\nEmpty"); t.setLineSpacing(dp(3), 1); return t; }
+        LinearLayout l = new LinearLayout(c); l.setOrientation(LinearLayout.VERTICAL); int q = dp(8); l.setPadding(q, q, q, q); Few f = new Few(c, s, b.shown.size()); int px = dp(style == 1 ? 27 : 34);
+        for (int i = 0; i < Math.min(60, b.shown.size()); i++) { Apps.App a = b.shown.get(i); ImageView v = new ImageView(c); v.setScaleType(ImageView.ScaleType.CENTER); v.setImageBitmap(apps.icon(a, style, px, s.glyph(s.fg()), 0, 0)); v.setContentDescription(a.label); v.setBackground(Ui.press(null)); f.addView(act(v, a, b.e.id)); }
+        l.addView(f, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (b.e.h > 1) { TextView t = Ui.text(c, s, name, 13, s.sub()); t.setMaxLines(1); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setGravity(Gravity.CENTER); t.setPadding(0, dp(3), 0, dp(3)); l.addView(t, -1, -2); }
+        return l;
+    }
+    /** As many apps as fit; when some do not, the last place says how many more there are. */
+    private final class Few extends ViewGroup {
+        private final Prefs s; private final int all; private int cols = 1, rows = 1; private final Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Few(Context c, Prefs s, int all) { super(c); this.s = s; this.all = all; setWillNotDraw(false); }
+        private int shown() { int n = cols * rows; return all > n ? n - 1 : all; }
+        @Override protected void onMeasure(int ws, int hs) {
+            int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs); setMeasuredDimension(w, h); cols = Math.max(1, Math.min(6, w / dp(46))); rows = Math.max(1, h / dp(42)); if (all < cols) cols = Math.max(1, all); while (rows > 1 && (rows - 1) * cols >= all) rows--;
+            for (int i = 0; i < getChildCount(); i++) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(w / cols, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h / rows, MeasureSpec.EXACTLY));
+        }
+        @Override protected void onLayout(boolean c, int l, int t, int r, int b) { int w = (r - l) / cols, h = (b - t) / rows, n = shown(); for (int i = 0; i < getChildCount(); i++) { int x = i % cols * w, y = i / cols * h; if (i < n) getChildAt(i).layout(x, y, x + w, y + h); else getChildAt(i).layout(0, 0, 0, 0); } }
+        @Override protected void onDraw(Canvas g) {
+            int n = shown(); if (n >= all) return; float w = getWidth() / (float) cols, h = getHeight() / (float) rows, x = (n % cols + .5f) * w, y = (n / cols + .5f) * h, k = Math.min(Math.min(w, h) / 2 - dp(2), dp(19));
+            q.setColor(s.mute() & 0x55FFFFFF); g.drawCircle(x, y, k, q); q.setColor(s.fg()); q.setTypeface(s.font()); q.setTextAlign(Paint.Align.CENTER); q.setTextSize(Math.min(dp(13), k * .9f)); g.drawText("+" + (all - n), x, y - (q.ascent() + q.descent()) / 2, q);
+        }
     }
     private View group(Box b) {
         Context c = getContext(); Prefs s = b.s; int st = s.i("style"), n = b.e.w; b.shown.addAll(apps.of(b.e.apps));
@@ -193,12 +228,16 @@ final class HomeView extends ViewGroup {
     // Dragging apps
     private static void at(View v, View root, int[] o) { o[0] = o[1] = 0; for (View w = v; w != root; w = (View) w.getParent()) { o[0] += w.getLeft(); o[1] += w.getTop(); } }
     El at(float x, float y) { for (int i = boxes.size() - 1; i >= 0; i--) { Box b = boxes.get(i); if (x >= b.getLeft() && x <= b.getRight() && y >= b.getTop() && y <= b.getBottom()) return b.e; } return null; }
+    /** True where a widget has something to scroll: a swipe there belongs to it. */
+    boolean scrolls(float x, float y) { El e = at(x, y); return e != null && e.t.equals("widget") && scrolls(box(e.id).main); }
+    private static boolean scrolls(View v) { if (v.canScrollVertically(1) || v.canScrollVertically(-1)) return true; if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) if (scrolls(((ViewGroup) v).getChildAt(i))) return true; return false; }
     Hit hit(float x, float y, String key, int from) {
         int cx = (int) Math.floor((x - getPaddingLeft() + gap / 2) / (cw + gap)), cy = (int) Math.floor((y - getPaddingTop() + gap / 2) / (rh + gap)); int[] o = new int[2];
         if (cx < 0 || cx > 3 || cy < 0 || cy > 9) return null;
         Box b = null; for (Box z : boxes) if (cx >= z.e.x && cx < z.e.x + z.e.w && cy >= z.e.y && cy < z.e.y + z.e.h) b = z;
         if (b == null) return new Hit(0, 0, null, cx, cy);
         if (b.e.t.equals("app")) return b.e.id == from ? null : new Hit(b.e.id, 0, null, -1, -1);
+        if (b.e.t.equals("folder")) return b.e.id == from ? null : new Hit(b.e.id, 0, null, -1, -1);
         if (!b.e.t.equals("apps")) return null;
         if (b.cells == null) return new Hit(b.e.id, 0, null, -1, -1);
         at(b.cells, this, o);
@@ -215,6 +254,7 @@ final class HomeView extends ViewGroup {
         for (Box b : boxes) {
             boolean here = h != null && h.el == b.e.id;
             if (b.single != null) { slide(b.single, 0, 0, here ? .8f : 1); continue; }
+            if (b.e.t.equals("folder")) { slide(b.main, 0, 0, here ? .86f : 1); continue; }
             if (b.cells == null) continue;
             if (b.s.i("style") == 3) { for (int i = 0; i < b.cells.getChildCount(); i++) slide(b.cells.getChildAt(i), 0, 0, here && h.index == i ? .86f : 1); continue; }
             int own = b.e.id == from ? index(b, key) : -1, at = here ? h.index : h == null ? own : -1, w = b.cells.getWidth() / b.cells.cols;
@@ -228,7 +268,7 @@ final class HomeView extends ViewGroup {
     private static void slide(View v, float x, float y, float s) { v.animate().translationX(x).translationY(y).scaleX(s).scaleY(s).setDuration(170); }
     private View app(String key, int el) { Box b = box(el); if (b == null) return null; if (b.single != null) return key.equals(b.single.getTag()) ? b.single : null; if (b.cells == null) return null; int i = index(b, key); return i < 0 ? null : b.cells.getChildAt(i); }
     void lift(String key, int el) { View v = app(key, el); if (v != null) v.setAlpha(0); }
-    void settle() { my = -1; invalidate(); for (Box b : boxes) { if (b.single != null) rest(b.single); if (b.cells != null) for (int i = 0; i < b.cells.getChildCount(); i++) rest(b.cells.getChildAt(i)); } }
+    void settle() { my = -1; invalidate(); for (Box b : boxes) { if (b.single != null) rest(b.single); if (b.e.t.equals("folder")) rest(b.main); if (b.cells != null) for (int i = 0; i < b.cells.getChildCount(); i++) rest(b.cells.getChildAt(i)); } }
     private static void rest(View v) { v.animate().cancel(); v.setTranslationX(0); v.setTranslationY(0); v.setScaleX(1); v.setScaleY(1); v.setAlpha(1); }
     float[] where(String key, int el) { View v = app(key, el); if (v == null || v.getWidth() == 0) return null; int[] o = new int[2]; at(v, this, o); return new float[]{o[0], o[1]}; }
     static void calm(View v) { v.cancelLongPress(); if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) calm(((ViewGroup) v).getChildAt(i)); }

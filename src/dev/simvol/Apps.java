@@ -161,8 +161,9 @@ final class Apps {
             Rect was = mono.copyBounds();
             mono.setTint(fg);
             int e = Math.round(px * ex);
-            mono.setBounds(-e, -e, px + e, px + e);
-            mono.draw(g);
+            // Some glyphs keep a margin of a fixed size and vanish when drawn small: draw at the size Android uses, then shrink.
+            float full = 108 * android.content.res.Resources.getSystem().getDisplayMetrics().density, k1 = Math.min(1, (px + 2 * e) / full); int m = Math.round((px + 2 * e) / k1);
+            mono.setBounds(0, 0, m, m); g.save(); g.translate(-e, -e); g.scale(k1, k1); mono.draw(g); g.restore();
             mono.setTintList(null); mono.setBounds(was);
         } else {
             Bitmap src = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);

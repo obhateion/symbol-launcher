@@ -5,6 +5,7 @@ import android.graphics.*;
 import android.os.Bundle;
 import android.view.*;
 import android.widget.*;
+import java.util.*;
 
 /** Edit app list: the look of what a swipe up opens, apart from the home screen. */
 public final class DrawerActivity extends Sheet {
@@ -36,6 +37,11 @@ public final class DrawerActivity extends Sheet {
             seg("corner", "Corner shape", "Round", "Soft", "Square");
         }
         if (st != 1) toggle("labels", "Labels"); if (st == 2) { toggle("sessHead", "Column names"); action("Rename columns", this::columns); }
+        if (st == 1) {
+            group("Sections"); List<Prefs.Sec> l = p.sections();
+            for (int i = 0; i < l.size(); i++) { int n = i; LinearLayout r = action(l.get(i).name, () -> section(n)); r.addView(text(apps.of(l.get(i).apps).size() + " apps", 15, SUB)); }
+            action("Add section", () -> ask("New section", "", false, t -> { String n = Prefs.title(t); if (n.isEmpty()) return; List<Prefs.Sec> k = p.sections(); k.add(new Prefs.Sec(n)); p.sections(k); draw(); fill(k.size() - 1); }));
+        }
         group("Icons"); seg("icons", "Style", "None", "Outline", "Gray", "Color"); if (el.i("icons") == 1 && st == 0) slider("iconRound", "Icon corner radius", "%");
         group("Search"); seg("search", "Search field", "Top", "Bottom", "Hidden"); seg("prompt", "Symbol", "$", ">", "~", "Icon"); toggle("keys", "Open keyboard right away");
         group("Order"); seg("order", "Apps", "A to Z", "Home screen first");
@@ -45,6 +51,15 @@ public final class DrawerActivity extends Sheet {
         scroll.post(() -> scroll.scrollTo(0, y));
     }
 
+    private void fill(int n) { List<Prefs.Sec> l = p.sections(); if (n >= l.size()) return; choose(l.get(n).name, l.get(n).apps, false, a -> { List<Prefs.Sec> k = p.sections(); for (Prefs.Sec s : k) s.apps.removeAll(a); k.get(n).apps.clear(); k.get(n).apps.addAll(a); p.sections(k); draw(); }); }
+    private void section(int n) {
+        List<Prefs.Sec> l = p.sections(); if (n >= l.size()) return; Prefs.Sec s = l.get(n);
+        new android.app.AlertDialog.Builder(this).setTitle(s.name).setItems(new String[]{"Choose apps", "Rename", "Move up", "Move down", "Delete section"}, (d, i) -> {
+            if (i == 0) fill(n);
+            else if (i == 1) ask("Section name", s.name, false, t -> { String x = Prefs.title(t); if (x.isEmpty()) return; s.name = x; p.sections(l); draw(); });
+            else { int to = n + (i == 2 ? -1 : 1); if (i == 4) l.remove(n); else if (to >= 0 && to < l.size()) Collections.swap(l, n, to); p.sections(l); draw(); }
+        }).setNegativeButton("Cancel", null).show();
+    }
     /** The real list at screen size, scaled down. */
     private final class Frame extends ViewGroup {
         Frame() { super(DrawerActivity.this); setClipChildren(true); }

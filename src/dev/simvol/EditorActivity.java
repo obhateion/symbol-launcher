@@ -1,12 +1,14 @@
 package dev.simvol;
 
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.*;
 import android.os.Bundle;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
+import android.appwidget.*;
 
 /** Free screen editor: drag elements on the grid, pull the corner to resize, tap for settings. Nothing is final until Done. */
 public final class EditorActivity extends Sheet implements Stage.Desk {
@@ -19,7 +21,7 @@ public final class EditorActivity extends Sheet implements Stage.Desk {
     private final Runnable changed = () -> { if (start == null) begin(); else { stage.home.show(els); draw(); } };
 
     @Override protected void onCreate(Bundle b) {
-        super.onCreate(b);
+        super.onCreate(b); if (b != null) { fresh = b.getInt("fresh"); swap = b.getInt("swap"); }
         lock = getIntent().getBooleanExtra("lock", false); p = lock ? Prefs.lock(this) : new Prefs(this); apps = Apps.get(this); getWindow().setDecorFitsSystemWindows(false); getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF1A1A1C));
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
         root = new FrameLayout(this); column = new LinearLayout(this); column.setOrientation(LinearLayout.VERTICAL); root.addView(column, -1, -1);
@@ -38,10 +40,10 @@ public final class EditorActivity extends Sheet implements Stage.Desk {
         els = El.copy(apps.layout(p)); start = els; int i = getIntent().getIntExtra("el", -1); if (i >= 0 && i < els.size()) sel = els.get(i).id;
         rev = p.rev(); stage.home.show(els); draw();
     }
-    @Override protected void onDestroy() { apps.unlisten(changed); super.onDestroy(); }
+    @Override protected void onDestroy() { apps.unlisten(changed); Wid.drop(this); if (isFinishing() && !lock) { if (fresh != 0) drop(); Wid.tidy(getApplicationContext()); } super.onDestroy(); }
     @Override protected void onResume() { super.onResume(); if (start != null && rev != p.rev()) { rev = p.rev(); stage.renew(); draw(); } }
     /** Leaving with the home gesture keeps the work; Cancel is the way to drop it. */
-    @Override protected void onStop() { super.onStop(); if (!closing && els != start) { p.els(els); rev = p.rev(); } }
+    @Override protected void onStop() { super.onStop(); Wid.listen(this, false); if (!closing && els != start) { p.els(els); rev = p.rev(); } }
     @Override public void onBackPressed() { if (over != null) sheet(null); else if (sel != 0) select(0); else cancel(); }
     private void done() { closing = true; if (start != null) p.els(els); finish(); }
     private void cancel() {
@@ -53,10 +55,10 @@ public final class EditorActivity extends Sheet implements Stage.Desk {
     private ImageView chip(int res, String name, Runnable r) { ImageView i = icon(res, name, r); i.setBackground(Ui.press(Ui.round(0xFF2C2C30, dp(26)))); return i; }
     /** A new random screen from the apps that are on this one. */
     private void randomize() {
-        LinkedHashSet<String> keys = new LinkedHashSet<>(); for (El e : els) keys.addAll(e.apps);
+        LinkedHashSet<String> keys = new LinkedHashSet<>(); List<El> keep = new ArrayList<>(); for (El e : els) if (e.t.equals("folder") || e.t.equals("widget")) keep.add(e); else keys.addAll(e.apps);
         List<String> a = new ArrayList<>(); for (Apps.App x : apps.of(new ArrayList<>(keys))) a.add(x.key);
         int max = 0; for (List<Apps.App> t : apps.tracks(p, apps.of(a))) max = Math.max(max, t.size());
-        List<El> made = El.random(lock ? new ArrayList<>() : a, lock ? 0 : max, new Random()); if (lock) { made.removeIf(x -> !El.PASSIVE.contains(x.t)); El.above(made); } commit(made, ""); stage.home.show(els); stage.home.setAlpha(.3f); stage.home.animate().alpha(1).setDuration(220); draw();
+        List<El> made = null; for (int i = 0; i < 12 && made == null; i++) { made = El.random(lock ? new ArrayList<>() : a, lock ? 0 : max, new Random()); if (lock) { made.removeIf(x -> !El.PASSIVE.contains(x.t)); El.above(made); } made = El.with(made, keep); } if (made == null) { toast("No room for a new screen. Make your widgets smaller first"); return; } commit(made, ""); stage.home.show(els); stage.home.setAlpha(.3f); stage.home.animate().alpha(1).setDuration(220); draw();
     }
 
     // Changes and history
@@ -75,13 +77,75 @@ public final class EditorActivity extends Sheet implements Stage.Desk {
     @Override void live() {}
     @Override void renamed() { rev = p.rev(); stage.renew(); draw(); }
     @Override public void select(int id) { if (id != sel) more = false; sel = id; tag = ""; draw(); }
-    private void insert(El e) {
+    private boolean insert(El e) {
         for (int[] z : new int[][]{{e.w, e.h}, {e.w, 1}, {2, 1}, {1, 1}}) {
             if (z[0] < e.minW() || z[0] > e.w || z[1] > e.h) continue;
             El c = e.copy(); c.id = El.next++; c.w = z[0]; c.h = z[1]; c.x = Math.min(c.x, 4 - c.w); c = El.near(els, c, .1f);
-            if (c != null) { c.fy = -1; List<El> l = El.copy(els); l.add(c); commit(l, ""); stage.home.show(els); sheet(null); select(c.id); if (c.apps.isEmpty() && (c.t.equals("app") || c.t.equals("apps"))) chooseApps(); return; }
+            if (c != null) { c.fy = -1; List<El> l = El.copy(els); l.add(c); commit(l, ""); stage.home.show(els); sheet(null); select(c.id); if (c.apps.isEmpty() && (c.t.equals("app") || c.t.equals("apps"))) chooseApps(); return true; }
         }
-        toast("The screen is full. Shrink or remove something first");
+        toast("The screen is full. Shrink or remove something first"); return false;
+    }
+    // Widgets of other apps: choose one, let Android ask for permission, let the app set it up, then put it on the grid.
+    private static final int BIND = 7, SETUP = 8, AGAIN = 9; private int fresh, swap; private final android.util.LruCache<String, Bitmap> looks = new android.util.LruCache<>(40);
+    @Override protected void onStart() { super.onStart(); Wid.listen(this, true); }
+    @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putInt("fresh", fresh); b.putInt("swap", swap); }
+    private View widgets() {
+        LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setBackgroundColor(0xFF111113); l.setClickable(true); l.setPadding(dp(16), bars.top + dp(4), dp(16), 0);
+        LinearLayout top = new LinearLayout(this); top.setGravity(Gravity.CENTER_VERTICAL); TextView t = text("Android widgets", 22, FG); t.setPadding(dp(4), 0, 0, 0); top.addView(t, new LinearLayout.LayoutParams(0, -2, 1)); top.addView(button("Close", 0, FG, () -> sheet(null)), dp(76), dp(52)); l.addView(top);
+        android.content.pm.PackageManager pm = getPackageManager(); List<Object[]> all = new ArrayList<>();
+        for (AppWidgetProviderInfo i : AppWidgetManager.getInstance(this).getInstalledProvidersForProfile(android.os.Process.myUserHandle())) {
+            if ((i.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) == 0 || (i.widgetFeatures & AppWidgetProviderInfo.WIDGET_FEATURE_HIDE_FROM_PICKER) != 0) continue;
+            String app; try { app = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(i.provider.getPackageName(), 0))); } catch (android.content.pm.PackageManager.NameNotFoundException e) { app = i.provider.getPackageName(); } all.add(new Object[]{i, app, i.loadLabel(pm)});
+        }
+        java.text.Collator k = java.text.Collator.getInstance(); all.sort((a, b) -> { int c = k.compare((String) a[1], (String) b[1]); return c != 0 ? c : k.compare((String) a[2], (String) b[2]); });
+        if (all.isEmpty()) { TextView n = text("Your apps have no widgets", 16, SUB); n.setPadding(dp(4), dp(20), 0, 0); l.addView(n); return l; }
+        ListView list = new ListView(this); list.setDivider(null); list.setVerticalScrollBarEnabled(false); list.setClipToPadding(false); list.setPadding(0, dp(6), 0, bars.bottom + dp(20));
+        list.setAdapter(new BaseAdapter() {
+            public int getCount() { return all.size(); } public Object getItem(int i) { return all.get(i); } public long getItemId(int i) { return i; }
+            public View getView(int n, View was, ViewGroup g) {
+                Object[] o = all.get(n); AppWidgetProviderInfo i = (AppWidgetProviderInfo) o[0]; int[] z = cells(i); LinearLayout r = new LinearLayout(EditorActivity.this); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(0, dp(6), 0, dp(6));
+                ImageView v = new ImageView(EditorActivity.this); v.setBackground(Ui.round(CARD, dp(18))); v.setPadding(dp(8), dp(8), dp(8), dp(8)); look(i, v); r.addView(v, dp(128), dp(88));
+                LinearLayout w = new LinearLayout(EditorActivity.this); w.setOrientation(LinearLayout.VERTICAL); w.setPadding(dp(16), 0, 0, 0); TextView a = text((String) o[2], 17, FG), b = text(o[1] + ", " + z[0] + " × " + z[1], 14, SUB); a.setMaxLines(2); a.setEllipsize(android.text.TextUtils.TruncateAt.END); b.setMaxLines(1); b.setEllipsize(android.text.TextUtils.TruncateAt.END); w.addView(a); w.addView(b); r.addView(w, new LinearLayout.LayoutParams(0, -2, 1)); return r;
+            }
+        });
+        list.setOnItemClickListener((g, v, n, id) -> take((AppWidgetProviderInfo) all.get(n)[0])); l.addView(list, new LinearLayout.LayoutParams(-1, 0, 1)); return l;
+    }
+    /** The picture an app offers of its widget, loaded away from the main thread. */
+    private void look(AppWidgetProviderInfo i, ImageView v) {
+        String k = i.provider.flattenToString(); v.setTag(k); Bitmap b = looks.get(k); if (b != null) { v.setImageBitmap(b); return; } int w = dp(112), h = dp(72);
+        new Thread(() -> {
+            try {
+                android.graphics.drawable.Drawable d = i.loadPreviewImage(this, 0); if (d == null) d = i.loadIcon(this, 0); if (d == null) return; float iw = Math.max(1, d.getIntrinsicWidth()), ih = Math.max(1, d.getIntrinsicHeight()), z = Math.min(1, Math.min(w / iw, h / ih)); if (d.getIntrinsicWidth() <= 0) { iw = w; ih = h; z = 1; }
+                Bitmap c = Bitmap.createBitmap(Math.max(1, Math.round(iw * z)), Math.max(1, Math.round(ih * z)), Bitmap.Config.ARGB_8888); d.setBounds(0, 0, c.getWidth(), c.getHeight()); d.draw(new Canvas(c)); runOnUiThread(() -> { looks.put(k, c); if (k.equals(v.getTag())) v.setImageBitmap(c); });
+            } catch (RuntimeException | OutOfMemoryError e) { android.util.Log.w("simvol", "widget picture", e); }
+        }, "look").start();
+    }
+    /** How many cells of our grid a widget asks for. */
+    private int[] cells(AppWidgetProviderInfo i) {
+        float gap = dp(p.i("gap")), x = Math.max(1, stage.home.stepX()), y = Math.max(1, stage.home.stepY()); int w = (int) Math.ceil((i.minWidth + gap) / x - .15f), h = (int) Math.ceil((i.minHeight + gap) / y - .15f);
+        if (android.os.Build.VERSION.SDK_INT >= 31 && i.targetCellWidth > 0) { w = i.targetCellWidth; h = Math.max(h, i.targetCellHeight); } return new int[]{Math.max(1, Math.min(4, w)), Math.max(1, Math.min(6, h))};
+    }
+    private void take(AppWidgetProviderInfo i) {
+        drop(); fresh = Wid.host(this).allocateAppWidgetId();
+        if (AppWidgetManager.getInstance(this).bindAppWidgetIdIfAllowed(fresh, i.provider)) { configure(); return; }
+        try { startActivityForResult(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, fresh).putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, i.provider), BIND); } catch (ActivityNotFoundException e) { drop(); toast("This phone doesn’t allow widgets here"); }
+    }
+    private void drop() { if (fresh != 0) Wid.delete(this, fresh); fresh = 0; }
+    private void configure() {
+        AppWidgetProviderInfo i = AppWidgetManager.getInstance(this).getAppWidgetInfo(fresh); if (i == null) { drop(); toast("Couldn’t add this widget"); return; }
+        boolean skip = (i.widgetFeatures & AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0 && (i.widgetFeatures & AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE) != 0; if (i.configure == null || skip) { put(); return; }
+        try { Wid.host(this).startAppWidgetConfigureActivityForResult(this, fresh, 0, SETUP, null); } catch (ActivityNotFoundException | SecurityException e) { android.util.Log.w("simvol", "widget setup", e); put(); }
+    }
+    private void put() {
+        AppWidgetProviderInfo i = AppWidgetManager.getInstance(this).getAppWidgetInfo(fresh); if (i == null) { drop(); return; } String id = String.valueOf(fresh), of = i.provider.flattenToString(); El old = El.find(els, swap); swap = 0;
+        if (old != null) { List<El> l = El.copy(els); El e = El.find(l, old.id); e.s.put("widgetId", id); e.s.put("widgetOf", of); fresh = 0; commit(l, ""); stage.home.show(els); sheet(null); select(e.id); return; }
+        int[] z = cells(i); El e = new El("widget", 0, 3, z[0], z[1]); e.s.put("widgetId", id); e.s.put("widgetOf", of); if (insert(e)) fresh = 0; else drop();
+    }
+    private void renameFolder() { El e = cur(); if (e != null) ask("Folder name", e.s.getOrDefault("folderName", ""), false, t -> { edit("", x -> x.s.put("folderName", Prefs.title(t))); draw(); }); }
+    private static final int[][] SIZES = {{1, 1}, {4, 1}, {2, 2}, {4, 2}};
+    private void resize(int n) {
+        El was = cur(); if (was == null) return; El e = was.copy(); e.w = SIZES[n][0]; e.h = SIZES[n][1]; e.x = Math.min(e.x, 4 - e.w); e.y = Math.min(e.y, 10 - e.h); List<El> l = El.settle(els, e, was);
+        if (l == null) { toast("No room there"); return; } commit(l, ""); stage.home.show(els); draw();
     }
     private void chooseApps() { El e = cur(); if (e == null) return; boolean one = e.t.equals("app"); choose(one ? "Choose app" : "Choose apps", e.apps, one, a -> { edit("", x -> x.apps = a); draw(); }); }
     private void face(int n, String file) { edit("", e -> { e.o.put("face", n); if (file != null) e.s.put("fontFile", file); else e.s.remove("fontFile"); }); draw(); }
@@ -91,7 +155,9 @@ public final class EditorActivity extends Sheet implements Stage.Desk {
         fonts("Font for this element", sample, true, e.i("face"), e.s.get("fontFile"), this::face);
     }
     private String faceName(El e) { int f = e.i("face"); String n = e.s.get("fontFile"); return f == 4 ? n == null || Prefs.fontFile(this, n) == null ? "Missing file" : fontTitle(n) : new String[]{"Same as screen", "Geist", "Geist Mono", "System"}[f]; }
-    @Override protected void onActivityResult(int q, int r, Intent d) { 
+    @Override protected void onActivityResult(int q, int r, Intent d) {
+        if (q == AGAIN) { stage.renew(); return; }
+        if (q == BIND || q == SETUP) { if (r != RESULT_OK || fresh == 0) { drop(); swap = 0; } else if (q == BIND) configure(); else put(); return; }
         if ((q != FONT && q != IMAGE) || r != RESULT_OK || d == null || d.getData() == null || cur() == null) return; int id = sel;
         bring(d.getData(), q == FONT, n -> { if (El.find(els, id) == null) return; if (sel != id) select(id); if (q == FONT) face(4, n); else { edit("", e -> { e.s.put("artPic", n); e.o.put("artSrc", 3); }); draw(); } });
     }
@@ -113,7 +179,7 @@ public final class EditorActivity extends Sheet implements Stage.Desk {
             LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); android.graphics.drawable.GradientDrawable g = Ui.round(0xFF111113, 0); float r = dp(26); g.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0}); l.setBackground(g); l.setPadding(dp(16), dp(4), dp(16), 0);
             LinearLayout h = new LinearLayout(this); h.setBaselineAligned(false); h.setGravity(Gravity.CENTER_VERTICAL); TextView t = text(e.title(), 19, FG); t.setPadding(dp(6), 0, 0, 0); h.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
             h.addView(icon(R.drawable.dice, "Randomize style", () -> { edit("", x -> { Random rn = new Random(); int was = x.i("style"); Map<String, Integer> o = new HashMap<>(x.o); for (int n = 0; n < 12; n++) { x.restyle(rn); if (n < 8 ? x.i("style") != was : !x.o.equals(o)) break; } }); draw(); }), dp(48), dp(48));
-            TextView du = button("Duplicate", 0, 0xFFB4B4BA, () -> insert(cur())), re = button("Remove", 0, 0xFFB4B4BA, () -> { List<El> n = El.copy(els); n.removeIf(x -> x.id == sel); commit(n, ""); stage.home.show(els); select(0); }); Ui.fit(du, 16, 4); Ui.fit(re, 16, 4); h.addView(du, dp(92), dp(48)); h.addView(re, dp(80), dp(48)); l.addView(h, -1, dp(48));
+            TextView du = button(e.t.equals("widget") ? "Add another" : "Duplicate", 0, 0xFFB4B4BA, () -> { if (cur().t.equals("widget")) { swap = 0; sheet(widgets()); } else insert(cur()); }), re = button("Remove", 0, 0xFFB4B4BA, () -> { List<El> n = El.copy(els); n.removeIf(x -> x.id == sel); commit(n, ""); stage.home.show(els); select(0); }); Ui.fit(du, 16, 4); Ui.fit(re, 16, 4); h.addView(du, dp(92), dp(48)); h.addView(re, dp(80), dp(48)); l.addView(h, -1, dp(48));
             scroll = new ScrollView(this); scroll.setTag(sel); scroll.setVerticalScrollBarEnabled(false); body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(0, 0, 0, bars.bottom + dp(20)); scroll.addView(body); l.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
             newCard(0); options(e); low.addView(l, -1, Ui.share(this, 340, .42f) + bars.bottom); final ScrollView s = scroll; if (same) s.post(() -> s.scrollTo(0, y));
         }
@@ -146,6 +212,14 @@ public final class EditorActivity extends Sheet implements Stage.Desk {
             case "apps": { LinearLayout l = action("Choose apps", this::chooseApps); l.addView(text(String.valueOf(apps.of(e.apps).size()), 15, SUB)); seg("style", "Style", "Icons", "List", "Tiles", "Columns");
                 if (st == 0 || st == 2) slider("cols", "Columns", ""); if (st == 0) toggle("labels", "Labels");
                 if (m) { seg("gridPos", "Position", "Top", "Center", "Bottom"); if (st == 0) { slider("gridIcon", "Icon size", ""); slider("gridText", "Label size", ""); } if (st == 1) { slider("rowH", "Row height", ""); slider("listText", "Name size", ""); slider("listIcon", "Icon size", ""); } if (st > 1) toggle("labels", "Labels");  } if (st == 3) { toggle("sessHead", "Column names"); action("Rename columns", this::columns); } break; }
+            case "folder": {
+                action("Name", this::renameFolder).addView(text(e.folder(), 15, SUB)); action("Choose apps", this::chooseApps).addView(text(String.valueOf(apps.of(e.apps).size()), 15, SUB));
+                TextView t = text("Size", 16, FG); t.setPadding(0, dp(12), 0, dp(8)); card.addView(t); int now = -1; for (int i = 0; i < SIZES.length; i++) if (SIZES[i][0] == e.w && SIZES[i][1] == e.h) now = i; LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(44)); lp.bottomMargin = dp(10); card.addView(pills(new String[]{"Icon", "Row", "Square", "Wide"}, now, this::resize, 44), lp);
+                if (m && e.small()) { slider("gridIcon", "Icon size", ""); slider("gridText", "Label size", ""); } break; }
+            case "widget": {
+                AppWidgetProviderInfo i = Wid.info(this, e); LinearLayout l = action("Widget", () -> { swap = e.id; sheet(widgets()); }); TextView t = text(i == null ? "Choose" : i.loadLabel(getPackageManager()), 15, SUB); t.setMaxLines(1); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setMaxWidth(dp(190)); l.addView(t);
+                if (i != null && i.configure != null && (i.widgetFeatures & AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE) != 0) action("Widget settings", () -> { try { Wid.host(this).startAppWidgetConfigureActivityForResult(this, Wid.id(e), 0, AGAIN, null); } catch (ActivityNotFoundException | SecurityException x) { toast("Couldn’t open it"); } });
+                seg("corner", "Corner shape", "Round", "Soft", "Square"); TextView n = text("The app draws this widget, so its colors are its own.", 13, SUB); n.setPadding(0, 0, 0, dp(12)); card.addView(n); return; }
             case "app": { Apps.App a = e.apps.isEmpty() ? null : apps.one(e.apps.get(0)); LinearLayout l = action("App", this::chooseApps); l.addView(text(a == null ? "Choose" : a.label, 15, SUB)); seg("style", "Style", "Icon, name", "Icon", "Name"); if (m) { if (st != 2) slider("gridIcon", "Icon size", ""); else slider("listText", "Name size", ""); } break; }
             default: seg("style", "Style", "Bar", "Prompt"); seg("prompt", "Symbol", "$", ">", "~", "Icon"); if (m) toggle("hint", "Hint text");
         }
@@ -173,7 +247,7 @@ public final class EditorActivity extends Sheet implements Stage.Desk {
         for (String t : El.TYPES.keySet()) {
             if (lock && !El.PASSIVE.contains(t)) continue;
             El e = El.make(t), show = El.make(t); if (t.equals("apps")) show.apps = new ArrayList<>(some); if (t.equals("app") && !some.isEmpty()) show.apps = new ArrayList<>(some.subList(0, 1));
-            v.add(new Thumb(Collections.singletonList(show), show, e.title(), () -> insert(e)));
+            v.add(new Thumb(Collections.singletonList(show), show, e.title(), () -> { if (t.equals("widget")) { swap = 0; sheet(widgets()); } else insert(e); }));
         }
         return pane("Add element", v, dp(146));
     }
