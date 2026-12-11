@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What was done to one phone (setup, hidden clock, early copy of the lock screen) must not travel to another. Screens, fonts and pictures do. -->
+<data-extraction-rules>
+  <cloud-backup>
+    <exclude domain="sharedpref" path="setup.xml"/>
+    <exclude domain="sharedpref" path="theme-tour.xml"/>
+    <exclude domain="device_sharedpref" path="theme.xml"/>
+    <exclude domain="device_sharedpref" path="bar.xml"/>
+    <exclude domain="device_sharedpref" path="lock.xml"/>
+    <exclude domain="device_file" path="."/>
+  </cloud-backup>
+  <device-transfer>
+    <exclude domain="sharedpref" path="setup.xml"/>
+    <exclude domain="sharedpref" path="theme-tour.xml"/>
+    <exclude domain="device_sharedpref" path="theme.xml"/>
+    <exclude domain="device_sharedpref" path="bar.xml"/>
+    <exclude domain="device_sharedpref" path="lock.xml"/>
+    <exclude domain="device_file" path="."/>
+  </device-transfer>
+</data-extraction-rules>

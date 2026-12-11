@@ -1,0 +1,16 @@
+name: How it went on my phone
+description: Symbol has been tried on one phone so far. Good news helps too.
+title: "[Phone] "
+body:
+  - type: input
+    id: phone
+    attributes: {label: Phone and system, placeholder: "Pixel 8, Android 16"}
+    validations: {required: true}
+  - type: dropdown
+    id: way
+    attributes: {label: How did you set it up?, options: [With root, With a pairing code, By hand, Not yet]}
+    validations: {required: true}
+  - type: textarea
+    id: steps
+    attributes: {label: Which steps worked and which did not?, description: The last screen of Phone setup lists them.}
+    validations: {required: true}

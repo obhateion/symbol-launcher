@@ -1,0 +1,10 @@
+out/
+tools/
+*.apk
+*.idsig
+# Keys and passwords never belong here.
+*.jks
+*.keystore
+*.pass
+lineage.bin
+*.symbol

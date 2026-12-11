@@ -1,0 +1,9 @@
+Symbol
+Copyright 2026 obhateion
+
+This product includes Conscrypt 2.5.3 (https://github.com/google/conscrypt),
+Copyright 2016 The Android Open Source Project, Apache License 2.0.
+Conscrypt contains BoringSSL (https://boringssl.googlesource.com/boringssl).
+
+The fonts in assets/fonts are not covered by the Apache License. Each one is under
+the SIL Open Font License 1.1; its text is next to the font as <name>-OFL.txt.
